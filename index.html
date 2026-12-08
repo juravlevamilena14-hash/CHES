@@ -1,1 +1,157 @@
-k
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#14100c">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Шахматы</title>
+<script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js"></script>
+<style>
+:root{--bg:#14100c;--fg:#efe9df;--mut:#9a8f80;--card:#221b14;--line:#3a2f24;--acc:#84cc16;--sky:#38bdf8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;
+height:100%;overflow:hidden;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+#app{max-width:430px;margin:0 auto;padding:calc(8px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom));
+display:flex;flex-direction:column;height:100%}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.logo{font-size:15px;font-weight:700}
+.badge{font-size:9px;letter-spacing:.14em;padding:3px 6px;border-radius:4px;background:#4d7c0f;color:#ecfccb;font-weight:700}
+.sp{flex:1}
+.status{font-size:13px;color:var(--mut);min-height:17px;text-align:center;margin-bottom:6px}
+.status .over{color:#f87171;font-weight:700}
+.board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border-radius:8px;overflow:hidden;touch-action:manipulation;
+box-shadow:0 10px 30px rgba(0,0,0,.5);width:100%}
+.sq{display:flex;align-items:center;justify-content:center;position:relative;font-size:min(9vw,44px);line-height:1}
+.light{background:#ded4c5}.dark{background:#8c7b69}
+.sq.last{box-shadow:inset 0 0 0 3px rgba(250,204,21,.8)}
+.sq.sel{box-shadow:inset 0 0 0 3px #22c55e}
+.sq.hint{box-shadow:inset 0 0 0 3px var(--sky)}
+.sq.dot::before{content:"";position:absolute;width:26%;height:26%;border-radius:50%;background:rgba(15,45,15,.42)}
+.sq.cap::before{content:"";position:absolute;inset:4%;border-radius:50%;border:3px solid rgba(170,25,25,.6)}
+.pc{pointer-events:none}
+.pc.w{color:#fdfcf7;text-shadow:0 0 2px #000,0 1px 0 #4a4a4a}
+.pc.b{color:#14100c;text-shadow:0 0 2px rgba(255,255,255,.4)}
+.bar{height:7px;border-radius:4px;background:#3a3a3a;margin-top:7px;overflow:hidden;display:none}
+.bar.on{display:block}
+.fill{height:100%;width:50%;background:#e9e6df;transition:width .2s}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:8px}
+button{font:inherit;font-size:12.5px;padding:10px 4px;border-radius:8px;border:1px solid var(--line);
+background:var(--card);color:var(--fg);cursor:pointer;touch-action:manipulation}
+button.on{background:#4d7c0f;border-color:#65a30d;color:#f7fee7;font-weight:600}
+button:active{transform:scale(.97)}
+.readout{font-size:11.5px;font-family:ui-monospace,monospace;color:var(--mut);min-height:14px;text-align:center;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <span class="logo">Шахматы</span><span class="badge">ЧИТ</span><span class="sp"></span>
+    <button id="btnFlip" style="width:34px;padding:6px 0">⇅</button>
+  </div>
+  <div class="status" id="status"></div>
+  <div class="board" id="board"></div>
+  <div class="bar" id="bar"><div class="fill" id="barFill"></div></div>
+  <div class="tools">
+    <button id="btnHint">Подсказка</button>
+    <button id="btnEval">Оценка</button>
+    <button id="btnAuto">Авто</button>
+    <button id="btnBest">Лучший ход</button>
+    <button id="btnUndo">Откат</button>
+    <button id="btnNew">Новая</button>
+  </div>
+  <div class="readout" id="readout"></div>
+</div>
+<script>
+const G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'},V={p:100,n:320,b:330,r:500,q:900,k:0};
+let game,sel=null,hint=null,last=null,flip=false,busy=false,auto=false,ev=false,hn=false;
+const $=i=>document.getElementById(i);
+const board=$('board'),statusEl=$('status'),readout=$('readout'),bar=$('bar'),fill=$('barFill');
+function ng(){game=new Chess();sel=null;hint=null;last=null;busy=false;draw();uev();}
+function fs(){return flip?['h','g','f','e','d','c','b','a']:['a','b','c','d','e','f','g','h']}
+function rs(){return flip?[1,2,3,4,5,6,7,8]:[8,7,6,5,4,3,2,1]}
+function draw(){
+  board.innerHTML='';
+  const legal=sel?game.moves({square:sel,verbose:true}).map(m=>m.to):[];
+  const R=rs(),F=fs();
+  for(let r=0;r<8;r++)for(let f=0;f<8;f++){
+    const n=F[f]+R[r],p=game.get(n),d=document.createElement('div');
+    d.className='sq '+((r+f)%2===0?'light':'dark');
+    if(sel===n)d.classList.add('sel');
+    if(legal.includes(n))d.classList.add(p?'cap':'dot');
+    if(hint&&(hint.from===n||hint.to===n))d.classList.add('hint');
+    if(last&&(last.from===n||last.to===n))d.classList.add('last');
+    if(p){const s=document.createElement('span');s.className='pc '+p.color;s.textContent=G[p.type];d.appendChild(s);}
+    d.onclick=()=>tap(n);board.appendChild(d);
+  }
+  st();
+}
+function st(){
+  if(game.isGameOver()){
+    let t='Партия окончена';
+    if(game.isCheckmate())t='Мат. Победа '+(game.turn()==='w'?'чёрных':'белых');
+    else if(game.isDraw()||game.isStalemate())t='Ничья';
+    statusEl.innerHTML='<span class="over">'+t+'</span>';return;
+  }
+  statusEl.textContent=(game.turn()==='w'?'Ход белых':'Ход чёрных')+(game.in_check()?' · шах':'')+(busy?' · думаю…':'');
+}
+function tap(n){
+  if(busy||game.isGameOver())return;
+  if(sel){
+    const m=game.moves({square:sel,verbose:true}).find(x=>x.to===n);
+    if(m){game.move({from:sel,to:n,promotion:'q'});last={from:sel,to:n};sel=null;hint=null;after();return;}
+  }
+  const p=game.get(n);sel=(p&&p.color===game.turn())?n:null;draw();
+}
+function after(){draw();uev();if(auto&&!game.isGameOver()&&!busy)setTimeout(play,280);}
+function mat(g){let s=0;for(const row of g.board())for(const q of row)if(q)s+=(q.color==='w'?1:-1)*V[q.type];return s;}
+function ord(m){return (m.captured?V[m.captured]+10:0)+(m.promotion?800:0);}
+function nega(g,d,a,b){
+  if(g.isGameOver())return g.isCheckmate()?(g.turn()==='w'?-99000-d:99000+d):0;
+  if(d===0)return (g.turn()==='w'?1:-1)*mat(g);
+  let mv=g.moves({verbose:true});mv.sort((x,y)=>ord(y)-ord(x));if(mv.length>14)mv=mv.slice(0,14);
+  let best=-Infinity;
+  for(const m of mv){g.move(m);const s=-nega(g,d-1,-b,-a);g.undo();if(s>best)best=s;if(best>a)a=best;if(a>=b)break;}
+  return best;
+}
+function best(d){
+  let mv=game.moves({verbose:true});if(!mv.length)return null;
+  mv.sort((x,y)=>ord(y)-ord(x));if(mv.length>18)mv=mv.slice(0,18);
+  let bm=null,bs=-Infinity;
+  for(const m of mv){game.move(m);const s=-nega(game,d-1,-Infinity,Infinity);game.undo();if(s>bs){bs=s;bm=m;}}
+  return bm?{from:bm.from,to:bm.to,promotion:bm.promotion}:null;
+}
+function wev(d){
+  let mv=game.moves({verbose:true});if(!mv.length)return 0;
+  mv.sort((x,y)=>ord(y)-ord(x));if(mv.length>12)mv=mv.slice(0,12);
+  let bs=game.turn()==='w'?-Infinity:Infinity;
+  for(const m of mv){game.move(m);const s=-nega(game,d-1,-Infinity,Infinity);game.undo();if(game.turn()==='w'?s>bs:s<bs)bs=s;}
+  return game.turn()==='w'?bs:-bs;
+}
+function uev(){
+  if(!ev||game.isGameOver()){bar.classList.remove('on');return;}
+  bar.classList.add('on');const e=wev(2),c=Math.max(-800,Math.min(800,e));
+  fill.style.width=(50+c/16)+'%';readout.textContent=(e>0?'+':'')+(e/100).toFixed(2)+' за белых';
+}
+function play(){
+  if(busy||game.isGameOver())return;
+  busy=true;st();
+  setTimeout(()=>{const m=best(3);busy=false;if(!m){draw();return;}game.move(m);last={from:m.from,to:m.to};hint=null;after();},20);
+}
+$('btnHint').onclick=()=>{hn=!hn;$('btnHint').classList.toggle('on',hn);
+  if(!hn){hint=null;draw();return;}
+  if(busy||game.isGameOver())return;busy=true;st();
+  setTimeout(()=>{hint=best(3);busy=false;draw();},20);};
+$('btnEval').onclick=()=>{ev=!ev;$('btnEval').classList.toggle('on',ev);uev();};
+$('btnAuto').onclick=()=>{auto=!auto;$('btnAuto').classList.toggle('on',auto);if(auto&&!busy&&!game.isGameOver())setTimeout(play,200);};
+$('btnBest').onclick=()=>{if(busy||game.isGameOver())return;busy=true;st();
+  setTimeout(()=>{const m=best(3);busy=false;if(m){game.move(m);last={from:m.from,to:m.to};hint=null;after();}else draw();},20);};
+$('btnUndo').onclick=()=>{if(busy)return;if(game.history().length>=2){game.undo();game.undo();sel=null;hint=null;last=null;draw();uev();}};
+$('btnNew').onclick=ng;
+$('btnFlip').onclick=()=>{flip=!flip;draw();};
+ng();
+</script>
+</body>
+</html>
